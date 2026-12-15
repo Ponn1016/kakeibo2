@@ -602,3 +602,22 @@ test('現金で受け取った収入は財布の残高に足す(口座の見通�
   // 口座から出たお金には入らない
   assert.equal(L.bankOutlook(s, '2026-11-28').chargesSince, 0);
 });
+
+test('メイン口座から貯蓄へ移したお金は、貯蓄に足して使えるお金から引く', () => {
+  const s = {
+    settings: { savingsGoal: 0, bank: { balance: 150000, asOf: '2026-11-01', updatedAt: '2026-11-01T00:00:00.000Z' } },
+    cards: [],
+    transactions: [
+      { id: 1, type: 'income', date: '2026-11-01', amount: 200000, category: 'salary', method: 'cash', createdAt: '2026-11-01T00:00:00.000Z' },
+      { id: 2, type: 'income', date: '2026-11-02', amount: 100000, category: 'savings', method: 'cash', savedFrom: 'bank', createdAt: '2026-11-02T00:00:00.000Z' },
+      { id: 3, type: 'income', date: '2026-11-03', amount: 2000, category: 'savings', method: 'cash', createdAt: '2026-11-03T00:00:00.000Z' } // 直接入金
+    ]
+  };
+  const m = L.monthSummary(s, '2026-11', '2026-11-30');
+  assert.equal(m.income, 200000);
+  assert.equal(m.spent, 100000); // 移した 10万円だけ引く。直接入金の 2,000円 は関係なし
+  assert.equal(L.savingsBalance(s), 102000);
+  assert.deepEqual(L.spendingItems(s, '2026-11').map((t) => [t.category, t.amount]), [['savings-out', 100000]]);
+  // 口座の見通し:残高を入れた後に移した分は口座から出たお金
+  assert.equal(L.bankOutlook(s, '2026-11-05').chargesSince, 100000);
+});
