@@ -288,6 +288,16 @@
       .map((t) => ({ id: 'cashin:' + t.id, type: 'expense', date: t.date, method: 'cash', category: 'other', memo: '現金の収入を財布へ', amount: Number(t.amount), cashIn: true }));
   }
 
+  /*
+   * メイン口座から自分で貯蓄(B銀行など)へ移したお金(貯蓄の記録で savedFrom 'bank')。
+   * 貯蓄の合計には足し、手元から出ていったお金として、その月の支出(使えるお金から引く)にも数える
+   */
+  function savingsMovedOut(state, mk) {
+    return (state.transactions || [])
+      .filter((t) => isSavings(t) && t.savedFrom === 'bank' && monthKey(t.date) === mk)
+      .map((t) => ({ id: 'saveout:' + t.id, type: 'expense', date: t.date, method: 'bank', category: 'savings-out', memo: t.memo || '貯蓄へ移した', amount: Number(t.amount), savingsOut: true }));
+  }
+
   function spendingItems(state, mk) {
     const items = [];
     (state.transactions || []).forEach((t) => {
@@ -298,7 +308,7 @@
           .forEach((p) => items.push({ ...t, amount: p.amount, installment: p }));
       } else if (monthKey(t.date) === mk) items.push(t);
     });
-    return items.concat(cashIncomeToWallet(state, mk), withdrawalAdjustments(state, mk));
+    return items.concat(cashIncomeToWallet(state, mk), savingsMovedOut(state, mk), withdrawalAdjustments(state, mk));
   }
 
   // 指定月に引き落とされるカード利用額(カードごと)
@@ -646,7 +656,7 @@
 
     // 口座から出たお金:チャージ(PayPay など)と、口座から直接の支出(ATM での引き出しなど。method 'bank')
     const chargesSince = (state.transactions || [])
-      .filter((t) => (t.type === 'charge' || (t.type === 'expense' && t.method === 'bank')) && (!bank.updatedAt || String(t.createdAt) > bank.updatedAt))
+      .filter((t) => (t.type === 'charge' || (t.type === 'expense' && t.method === 'bank') || (isSavings(t) && t.savedFrom === 'bank')) && (!bank.updatedAt || String(t.createdAt) > bank.updatedAt))
       .reduce((s, t) => s + Number(t.amount), 0);
 
     // 給料日までの引落日ごとの残高の推移

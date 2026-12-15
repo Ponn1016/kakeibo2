@@ -321,7 +321,8 @@
   function findCategory(id) {
     return (
       state.categories.expense.find((c) => c.id === id) ||
-      state.categories.income.find((c) => c.id === id) || { id, name: '未分類', icon: 'box', color: '#a59f93' }
+      state.categories.income.find((c) => c.id === id) ||
+      (id === 'savings-out' ? { id, name: '貯蓄へ移した', icon: 'bank', color: '#5a8fd8' } : { id, name: '未分類', icon: 'box', color: '#a59f93' })
     );
   }
 
@@ -702,7 +703,7 @@
   // work: 時給ごとの入力中の時間と分 { "1830": { h: "7", m: "30" }, ... }
   // point: この支出をポイント還元(7%還元など)の対象にするか
   // pointRate: この支出の還元率(%)。オンにしたときはメニューの初期値が入る
-  const form = { editingId: null, type: 'expense', date: L.today(), amount: '', category: null, method: 'cash', memo: '', work: {}, incomeMode: 'hourly', point: false, pointRate: '', pointUnit: 0, nl7: false, coupon: '', installments: 1, receivedIn: 'bank' };
+  const form = { editingId: null, type: 'expense', date: L.today(), amount: '', category: null, method: 'cash', memo: '', work: {}, incomeMode: 'hourly', point: false, pointRate: '', pointUnit: 0, nl7: false, coupon: '', installments: 1, receivedIn: 'bank', savedFrom: 'direct' };
   let methodTouched = false;
   let returnView = 'home'; // 編集を終えたときに戻る画面
 
@@ -722,6 +723,7 @@
     form.coupon = '';
     form.installments = 1;
     form.receivedIn = 'bank';
+    form.savedFrom = 'direct';
     methodTouched = false;
   }
 
@@ -750,7 +752,8 @@
       nl7: !!tx.nl7,
       coupon: tx.coupon || '',
       installments: Number(tx.installments) > 1 ? Number(tx.installments) : 1,
-      receivedIn: tx.receivedIn === 'cash' ? 'cash' : 'bank'
+      receivedIn: tx.receivedIn === 'cash' ? 'cash' : 'bank',
+      savedFrom: tx.savedFrom === 'bank' ? 'bank' : 'direct'
     });
     methodTouched = true;
     show('input');
@@ -780,6 +783,9 @@
     // 収入の受け取り方:現金で受け取ったら財布の残高に足す(貯蓄は別の口座なので出さない)
     $('#receive-row').hidden = isExpense || L.isSavings({ type: 'income', category: form.category });
     document.querySelectorAll('#receive-mode button').forEach((b) => b.classList.toggle('active', b.dataset.receive === form.receivedIn));
+    // 貯蓄:B銀行に直接入ったお金か、メイン口座から自分で移したお金か(移したなら使えるお金から引く)
+    $('#savefrom-row').hidden = isExpense || !L.isSavings({ type: 'income', category: form.category });
+    document.querySelectorAll('#savefrom-mode button').forEach((b) => b.classList.toggle('active', b.dataset.savefrom === form.savedFrom));
     document.querySelectorAll('#income-mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === form.incomeMode));
     $('#hourly-block').hidden = !hourly;
     $('#amount').readOnly = hourly;
@@ -881,6 +887,13 @@
     e.target.value = v;
     form.work[rate] = { ...(form.work[rate] || {}), [part]: v };
     updateHourly();
+  });
+
+  $('#savefrom-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-savefrom]');
+    if (!b) return;
+    form.savedFrom = b.dataset.savefrom;
+    renderInput();
   });
 
   $('#receive-mode').addEventListener('click', (e) => {
@@ -1266,6 +1279,7 @@
     }
     if (data.type === 'expense' && findCard(data.method) && form.installments > 1) data.installments = form.installments;
     if (data.type === 'income' && form.receivedIn === 'cash' && !L.isSavings(data)) data.receivedIn = 'cash';
+    if (L.isSavings(data) && form.savedFrom === 'bank') data.savedFrom = 'bank';
     if (data.type === 'expense' && L.isSmbcCard(state, data.method)) {
       if (form.coupon) data.coupon = form.coupon;
       if (form.nl7 && L.smbcTxInfo(state, { ...data, nl7: true }).tagged) data.nl7 = true;
@@ -1279,6 +1293,7 @@
       delete tx.coupon;
       delete tx.installments;
       delete tx.receivedIn;
+      delete tx.savedFrom;
       Object.assign(tx, data);
       save();
       toast('変更しました');
@@ -1303,6 +1318,7 @@
     form.coupon = '';
     form.installments = 1;
     form.receivedIn = 'bank';
+    form.savedFrom = 'direct';
     methodTouched = false;
     $('#amount').blur();
     renderInput();
@@ -1446,8 +1462,9 @@
     else if (tx.type === 'expense') sub.push(methodName(tx.method));
     if (tx.hours && tx.hours.length) sub.push(hoursText(tx.hours));
     if (tx.recurringId) sub.push('毎月の支出');
+    if (L.isSavings(tx) && tx.savedFrom === 'bank') sub.push('メイン口座から移した(使えるお金から引く)');
     if (tx.type === 'income' && tx.receivedIn === 'cash') sub.push(cashTracked() ? '現金で受け取り・財布へ(入れた時点で支出に数える)' : '現金で受け取り');
-    if (L.isSavings(tx)) sub.push('使えるお金には含めません');
+    if (L.isSavings(tx) && tx.savedFrom !== 'bank') sub.push('使えるお金には含めません');
     if (L.isPrepaidUse(state, tx)) {
       // 財布の現金からチャージする電子マネー(PASMO など)は、財布を管理していれば ATM で引き出した時点で支出済み
       const w = findWallet(tx.method);
